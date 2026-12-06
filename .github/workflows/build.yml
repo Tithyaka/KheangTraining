@@ -1,0 +1,43 @@
+name: Build KheangTraining iOS
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Build iOS IPA
+        run: |
+          if [ -d KheangTrainingGame ]; then
+            cd KheangTrainingGame
+          fi
+
+          xcodegen generate
+
+          xcodebuild \
+            -project KheangTraining.xcodeproj \
+            -scheme KheangTraining \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/KheangTraining.app Payload/
+          zip -r "$GITHUB_WORKSPACE/KheangTraining.ipa" Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: KheangTraining-IPA
+          path: KheangTraining.ipa
