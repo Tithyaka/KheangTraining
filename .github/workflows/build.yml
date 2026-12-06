@@ -1,43 +1,63 @@
-name: Build KheangTraining iOS
+name: Build KheangTraining
 
 on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
   workflow_dispatch:
 
 jobs:
-  build:
+  test-host:
+    name: Build and test (macOS host)
     runs-on: macos-latest
-
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Configure (CMake)
+        run: cmake -S . -B build-host -DCMAKE_BUILD_TYPE=Release
 
-      - name: Build iOS IPA
+      - name: Build
+        run: cmake --build build-host --config Release
+
+      - name: Run functionality tests
+        run: ctest --test-dir build-host --output-on-failure
+
+  build-ios:
+    name: Build iOS dylib (arm64)
+    runs-on: macos-latest
+    needs: test-host
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v5
+
+      - name: Configure for iOS (CMake)
         run: |
-          if [ -d KheangTrainingGame ]; then
-            cd KheangTrainingGame
-          fi
+          cmake -S . -B build-ios -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
 
-          xcodegen generate
+      - name: Build KheangTraining library
+        run: cmake --build build-ios --config Release --target KheangTraining
 
-          xcodebuild \
-            -project KheangTraining.xcodeproj \
-            -scheme KheangTraining \
-            -configuration Release \
-            -sdk iphoneos \
-            -derivedDataPath build \
-            ARCHS=arm64 \
-            CODE_SIGNING_ALLOWED=NO \
-            build
+      - name: Verify dylib architecture and format
+        run: |
+          DYLIB="$(find build-ios -name 'KheangTraining.dylib' | head -n 1)"
+          echo "Found: $DYLIB"
+          test -n "$DYLIB"
+          cp "$DYLIB" KheangTraining.dylib
+          file KheangTraining.dylib
+          lipo -info KheangTraining.dylib
+          file KheangTraining.dylib | grep -q "Mach-O 64-bit dynamically linked shared library arm64"
+          lipo -info KheangTraining.dylib | grep -q "arm64"
+          echo "Verified: Mach-O 64-bit arm64 dylib"
 
-          mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/KheangTraining.app Payload/
-          zip -r "$GITHUB_WORKSPACE/KheangTraining.ipa" Payload
-
-      - name: Upload IPA
-        uses: actions/upload-artifact@v4
+      - name: Upload dylib artifact
+        uses: actions/upload-artifact@v5
         with:
-          name: KheangTraining-IPA
-          path: KheangTraining.ipa
+          name: KheangTraining-dylib
+          path: KheangTraining.dylib
+          if-no-files-found: error
